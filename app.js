@@ -355,8 +355,10 @@ app.post("/img", (req, res) => {
 
     // 해당 라우터가 정상적으로 작동하면 public/uploads에 이미지가 업로드된다.
     // 업로드된 이미지의 URL 경로를 프론트엔드로 반환한다.
-    const IMG_URL = `http://158.180.78.245:4000/uploads/${req.file.filename}`;
-    // const IMG_URL = `http://localhost:4000/uploads/${req.file.filename}`;
+    //  - HTTPS 적용 후에는 프론트 Nginx 가 https://도메인/backend/ 를 이 서버(4000)로 넘겨준다.
+    //  - 다른 주소를 쓰려면 PUBLIC_BASE_URL 환경변수로 바꾼다. (로컬 개발: http://localhost:4000)
+    const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL || "https://jisu-dev.duckdns.org/backend";
+    const IMG_URL = `${PUBLIC_BASE_URL}/uploads/${req.file.filename}`;
     res.json({ url: IMG_URL });
   });
 });
