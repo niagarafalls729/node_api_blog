@@ -16,7 +16,7 @@ class CrawlerScheduler {
     cron.schedule('*/10 * * * *', async () => {
       await this.runCrawling();
     }, {
-      scheduled: true,
+      // node-cron v4 부터 scheduled 옵션이 없어졌다. (등록하면 바로 시작됨)
       timezone: "Asia/Seoul"
     });
 

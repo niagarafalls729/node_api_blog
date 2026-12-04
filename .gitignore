@@ -10,8 +10,6 @@ yarn-debug.log*
 yarn-error.log*
 lerna-debug.log*
 .pnpm-debug.log*
-config.js
-
 
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
@@ -144,3 +142,10 @@ dist
 .svelte-kit
 
 # End of https://www.toptal.com/developers/gitignore/api/node
+
+# =====================================================
+# 비밀값이 들어 있는 설정 파일 (절대 커밋 금지)
+# - 같은 폴더의 예시 파일(*.example.js)을 복사해서 만든다.
+# =====================================================
+dbConfig/config.js
+apiKey/keys.js

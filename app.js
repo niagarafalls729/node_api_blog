@@ -1,6 +1,5 @@
 //test
 const express = require("express");
-const bodyParser = require("body-parser");
 const path = require("path");
 const axios = require("axios");
 const fs = require("fs");
@@ -11,7 +10,17 @@ const cron = require("node-cron");
 app.use(express.json({ limit: "50mb" })); // json 데이터 파서
 app.use(express.urlencoded({ extended: false, limit: "50mb" })); // 내부 url 파서 사용
 app.use(express.static(path.join(__dirname, "public"))); // 정적 파일 위치 설정
-app.use(bodyParser.json({ limit: "50mb" }));
+// ※ 예전에 있던 bodyParser.json() 은 위의 express.json() 과 같은 일을 해서 지웠다.
+//   (body-parser 는 package.json 에 없는 패키지라 express 내부 버전에 기대고 있었음)
+
+// Express 5 부터는 본문(body)이 없는 요청이면 req.body 가 {} 가 아니라 undefined 가 된다.
+// 기존 코드(req.body.index 등)가 오류 나지 않도록 Express 4 때처럼 빈 객체로 맞춰 둔다.
+app.use((req, _res, next) => {
+  if (req.body === undefined) {
+    req.body = {};
+  }
+  next();
+});
 app.set("trust proxy", true);
 
 const {
@@ -43,6 +52,7 @@ const {
   router: crawlerRouter,
   setupScheduledCrawling,
 } = require("./crawler/index");
+const { allowLocalRequestOnly } = require("./middleware/allowLocalRequestOnly");
 
 const cors = require("cors");
 
@@ -55,7 +65,9 @@ app.use((_req, res, next) => {
 });
 
 // 크롤링 라우터 추가
-app.use("/crawler", crawlerRouter);
+// ※ 크롤러 관리용 API 는 서버 내부(cron)에서만 호출하므로 외부 요청은 막는다.
+//   (외부에 열려 있으면 누구나 데이터 삭제, 임의 URL 요청 등을 할 수 있음)
+app.use("/crawler", allowLocalRequestOnly, crawlerRouter);
 
 // PM2 클러스터 모드 사용 시, 0번 인스턴스에서만 스케줄러 실행
 const isMasterInstance = process.env.NODE_APP_INSTANCE === '0' || typeof process.env.NODE_APP_INSTANCE === 'undefined';
@@ -330,31 +342,35 @@ app.post("/guestBook/reply", async (req, res) => {
 ////////////////////////////////////////////////////////////////////////////
 /* 에디터 이미지 처리 */
 /////////////////////////////////////////////////////////////////////////////
-app.post("/img", upload.single("img"), (req, res) => {
-  // 해당 라우터가 정상적으로 작동하면 public/uploads에 이미지가 업로드된다.
-  // 업로드된 이미지의 URL 경로를 프론트엔드로 반환한다.
-  // console.log('전달받은 파일', req.file);
-  // console.log('저장된 파일의 이름', req.file.filename);
+app.post("/img", (req, res) => {
+  upload.single("img")(req, res, (err) => {
+    // 이미지 형식이 아니거나 10MB 를 넘으면 multer 가 에러를 넘겨준다. (multer/index.js 참고)
+    if (err) {
+      console.error("이미지 업로드 실패:", err.message);
+      return res.status(400).json({ error: err.message });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: "업로드할 이미지가 없습니다." });
+    }
 
-  // 파일이 저장된 경로를 클라이언트에게 반환해준다.
-  const IMG_URL = `http://158.180.78.245:4000/uploads/${req.file.filename}`;
-  // const IMG_URL = `http://localhost:4000/uploads/${req.file.filename}`;
-  res.json({ url: IMG_URL });
+    // 해당 라우터가 정상적으로 작동하면 public/uploads에 이미지가 업로드된다.
+    // 업로드된 이미지의 URL 경로를 프론트엔드로 반환한다.
+    const IMG_URL = `http://158.180.78.245:4000/uploads/${req.file.filename}`;
+    // const IMG_URL = `http://localhost:4000/uploads/${req.file.filename}`;
+    res.json({ url: IMG_URL });
+  });
 });
 ////////////////////////////////////////////////////////////////////////////
 /* 에디터 이미지 처리 */
 /////////////////////////////////////////////////////////////////////////////
 app.post("/weather", async (req, res) => {
   console.log("weather");
-  if (req.body.key == null) {
-    return res.send("Internal Server Error");
-  }
+  // ※ 예전에는 프론트가 보낸 key 값(NEXT_PUBLIC_WEATHER)이 있는지만 확인했는데,
+  //   값 자체는 검사하지 않아 보호 효과가 없었고 키만 브라우저에 노출됐다. → 확인 제거
+  //   (실제 날씨 API 키는 서버의 apiKey/keys.js 에서만 사용한다)
   try {
-    let ip =
-      req.headers["x-forwarded-for"] ||
-      req.connection.remoteAddress ||
-      req.socket.remoteAddress ||
-      (req.connection.socket ? req.connection.socket.remoteAddress : null);
+    // (req.connection 은 Node.js 에서 지원 중단 예정이라 req.socket 을 쓴다)
+    let ip = req.headers["x-forwarded-for"] || req.socket.remoteAddress || null;
 
     // 실제 IP 주소 가져오기 (프록시나 로컬에서 실행할 때 도움이 됩니다)
     // 로컬 호스트 처리: 필요 시 하드코딩된 IP 사용
@@ -367,8 +383,8 @@ app.post("/weather", async (req, res) => {
     const data = responseIP.data;
 
     //가져온 위경도로 날씨 조회
+    // ※ API 키는 로그에 찍지 않는다.
     const apikey = keys.weatherKey;
-    console.log("aa", apikey);
     const lang = "kr";
     const url = `https://api.openweathermap.org/data/2.5/weather?lat=${data.lat}&lon=${data.lon}&lang=${lang}&appid=${apikey}`;
     const responseWeather = await axios.get(url);
