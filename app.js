@@ -365,6 +365,29 @@ app.post("/img", (req, res) => {
 ////////////////////////////////////////////////////////////////////////////
 /* 에디터 이미지 처리 */
 /////////////////////////////////////////////////////////////////////////////
+/**
+ * 방문자의 실제 IP 를 구한다. (날씨 지역 찾기용)
+ *
+ * HTTPS 적용 후에는 방문자 → 프론트 Nginx → 이 서버 순서로 요청이 오기 때문에
+ * req.socket.remoteAddress 는 방문자가 아니라 "프론트 서버" IP 가 된다.
+ *  1) X-Real-IP : 프론트 Nginx 가 직접 넣어 주는 값 (방문자가 조작할 수 없다) → 가장 먼저 쓴다
+ *  2) X-Forwarded-For : "가짜값, 진짜값" 처럼 여러 개가 올 수 있다.
+ *     방문자가 앞쪽을 마음대로 넣을 수 있으므로, Nginx 가 마지막에 붙인 맨 뒤 값을 쓴다.
+ *  3) 둘 다 없으면 직접 접속한 주소
+ */
+function getVisitorIp(req) {
+  const realIp = req.headers["x-real-ip"];
+  if (realIp) return String(realIp).trim();
+
+  const forwardedFor = req.headers["x-forwarded-for"];
+  if (forwardedFor) {
+    const ipList = String(forwardedFor).split(",").map((value) => value.trim());
+    return ipList[ipList.length - 1];
+  }
+
+  return req.socket.remoteAddress || null;
+}
+
 app.post("/weather", async (req, res) => {
   console.log("weather");
   // ※ 예전에는 프론트가 보낸 key 값(NEXT_PUBLIC_WEATHER)이 있는지만 확인했는데,
@@ -372,7 +395,7 @@ app.post("/weather", async (req, res) => {
   //   (실제 날씨 API 키는 서버의 apiKey/keys.js 에서만 사용한다)
   try {
     // (req.connection 은 Node.js 에서 지원 중단 예정이라 req.socket 을 쓴다)
-    let ip = req.headers["x-forwarded-for"] || req.socket.remoteAddress || null;
+    let ip = getVisitorIp(req);
 
     // 실제 IP 주소 가져오기 (프록시나 로컬에서 실행할 때 도움이 됩니다)
     // 로컬 호스트 처리: 필요 시 하드코딩된 IP 사용
